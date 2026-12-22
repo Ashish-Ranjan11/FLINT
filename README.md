@@ -92,14 +92,14 @@ A stable classification is evidence limited to the modelled conditions—not pro
 For each affordable action $a$, FLINT computes expected information gain over the current hypothesis distribution.
 
 $$
-\operatorname{EIG}(a) = H(b) - \sum_{o\in\{\mathrm{PASS},\mathrm{FAIL}\}} P(o\mid a,b)\,H(b_{a,o})
+\mathrm{EIG}(a) = H(b) - \sum_{o\in\{\mathrm{PASS},\mathrm{FAIL}\}} P(o\mid a,b)\,H(b_{a,o})
 $$
 
 The adaptive policy selects:
 
 $$
 a^* = \arg\max_{a\,\in\,\mathcal{A}_{\mathrm{affordable}}}
-\frac{\operatorname{EIG}(a)}{c(a)}
+\frac{\mathrm{EIG}(a)}{c(a)}
 $$
 
 Here, $b$ is the current belief distribution, $H$ is Shannon entropy, and $c(a)$ is the estimated number of selected test executions. Running the target alone costs one unit; including the preceding test costs two.
