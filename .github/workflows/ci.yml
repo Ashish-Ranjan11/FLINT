@@ -1,0 +1,41 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e ".[learn,mcp]"
+      - run: python -m pytest tests -q
+
+  self-check:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./
+        with:
+          victim: benchmarks/masked/test_checkout.py::test_full_price
+          scope: benchmarks/masked
+          budget: "60"
+      - run: python -c "import json; r = json.load(open('flint-report.json')); assert r['polluters'][0]['test'].endswith('test_apply_coupon'), r"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flint-report
+          path: flint-report.json

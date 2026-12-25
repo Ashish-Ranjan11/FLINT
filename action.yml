@@ -1,0 +1,31 @@
+name: FLINT
+description: Find the test that pollutes an order-dependent pytest failure
+inputs:
+  victim:
+    description: Test id that passes alone and fails in the suite
+    required: true
+  scope:
+    description: Path holding the candidate tests
+    default: "."
+  budget:
+    description: Seconds of test execution to spend
+    default: "300"
+  goal:
+    description: "first or all"
+    default: first
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python -m pip install "$GITHUB_ACTION_PATH[learn]"
+      env:
+        GITHUB_ACTION_PATH: ${{ github.action_path }}
+    - shell: bash
+      env:
+        VICTIM: ${{ inputs.victim }}
+        SCOPE: ${{ inputs.scope }}
+        BUDGET: ${{ inputs.budget }}
+        GOAL: ${{ inputs.goal }}
+      run: |
+        flint "$VICTIM" --scope "$SCOPE" --budget "$BUDGET" --goal "$GOAL" \
+          --output flint-report.json --summary "$GITHUB_STEP_SUMMARY"

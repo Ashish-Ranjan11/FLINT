@@ -4,15 +4,27 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flint"
-version = "0.1.0"
+version = "0.2.0"
 description = "Intelligent software failure diagnostics"
 requires-python = ">=3.10"
 dependencies = [
-    "pytest>=8,<10"
+    "numpy>=1.24",
+    "pytest>=8,<10",
 ]
+
+[project.optional-dependencies]
+learn = ["xgboost>=2,<4", "scikit-learn>=1.3", "scipy>=1.10"]
+mcp = ["mcp>=2,<3"]
+
+[project.scripts]
+flint = "flint.network.live:main"
+flint-mcp = "flint.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+flint = ["models/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

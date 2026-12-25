@@ -68,7 +68,7 @@ flowchart TD
 | Evidence layer | Per-experiment results, cost, likelihood-based posterior and captured output |
 | Evaluation harness | Adaptive, random and fixed policies under matched simulation settings |
 
-The current implementation is an autonomous **statistical decision-making agent**. An LLM does not yet generate hypotheses or repair code.
+The current implementation is an autonomous **statistical decision-making agent**. An LLM does not generate hypotheses or repair code.
 
 ## How it works
 
@@ -147,6 +147,39 @@ Report: out/interaction.json
 ```
 
 The agent reached the correct controlled diagnosis using six test-execution units. The underlying benchmark case is passed to the executor, not to the adaptive policy.
+
+## Agent network
+
+For order-dependent failures FLINT runs a small network of agents that share one time budget.
+
+| Agent | Job |
+|:--|:--|
+| Scout | Checks that the victim really passes on its own |
+| Analyst | Reads the source for state one test writes and the victim reads |
+| Forecaster | Estimates who is likely to pollute or clean up, using XGBoost |
+| Planner | Picks the run worth the most information per second |
+| Runner | Executes it in a new process |
+| Skeptic | Re-runs a suspect before it is reported |
+| Medic | Looks for an existing test that undoes the damage |
+| Reporter | Writes the result and what is still unknown |
+
+None of the agents call an LLM. An MCP server is included for clients that want to use FLINT as a tool.
+
+Searches such as bisection treat a passing group of tests as clean. This is wrong if one test pollutes shared state and a later one resets it, so FLINT tracks both polluters and cleaners.
+
+```bash
+python -m pip install -e ".[learn,mcp]"
+flint benchmarks/masked/test_checkout.py::test_full_price --scope benchmarks/masked --budget 60 --goal all
+flint-mcp   # MCP server over stdio; set FLINT_ALLOWED_ROOTS to the repositories it may open
+```
+
+The example suite passes in its default order, but the target fails in others.
+
+`action.yml` runs the same investigation in GitHub Actions, and `.github/workflows/investigate.yml` starts one by hand.
+
+On 88 generated suites kept aside for a final test, FLINT needed 6% to 8% of the time it takes to try every test one by one. Running XGBoost's ranking in order does as well when the victim is quick; FLINT is ahead when it is slow. It has not been measured on real projects yet. [Method, results and limits](docs/masked_polluters.md).
+
+Tests run for real, in your checkout. Timing them first is not part of the budget (`--survey-limit` caps it). If a test leaves files behind that break the victim, FLINT stops and reports it.
 
 ## Experimental results
 
@@ -310,7 +343,8 @@ The proposed contribution is a budget-aware **sequential diagnostic policy** tha
 - [ ] Add source-code and dependency analysis for candidate generation
 - [ ] Integrate LLM-assisted hypothesis generation with constrained tools
 - [ ] Validate proposed repairs through regression tests and counterfactual experiments
-- [ ] Add GitHub Actions integration, isolated worker execution and an API
+- [x] Agent network, MCP server and GitHub Actions integration
+- [x] Train and evaluate the XGBoost role prior on generated suites
 
 ## Limitations and responsible execution
 

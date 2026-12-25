@@ -1,0 +1,54 @@
+{
+  "scale": 1.2149850513769114,
+  "bias": [
+    0.0,
+    0.7222777763892728,
+    0.5889605914771334
+  ],
+  "features": [
+    "exact_writes",
+    "broad_writes",
+    "write_lines",
+    "candidate_writes",
+    "candidate_reads",
+    "victim_reads",
+    "shared_reads",
+    "both_read_and_write",
+    "literal_match",
+    "restores",
+    "calls_reset",
+    "reset_words",
+    "change_words",
+    "name_overlap",
+    "same_file",
+    "same_class",
+    "same_module_state",
+    "distance",
+    "is_before",
+    "log_seconds",
+    "analysed",
+    "helpers",
+    "source_lines",
+    "write_rarity",
+    "uses_environ",
+    "victim_uses_environ",
+    "dynamic_access"
+  ],
+  "trained_on": {
+    "suites": 140,
+    "victims": 343,
+    "rows": 27547,
+    "polluters": 570,
+    "cleaners": 1191,
+    "mechanisms": [
+      "cache",
+      "class_attr",
+      "dict_key",
+      "dynamic",
+      "environ",
+      "module",
+      "registry"
+    ],
+    "source": "generated suites"
+  }
+}

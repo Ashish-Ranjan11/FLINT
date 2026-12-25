@@ -1,0 +1,28 @@
+name: investigate
+on:
+  workflow_dispatch:
+    inputs:
+      victim:
+        description: Test id that passes alone and fails in the suite
+        required: true
+      scope:
+        default: "."
+      budget:
+        default: "300"
+
+permissions:
+  contents: read
+
+jobs:
+  flint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./
+        with:
+          victim: ${{ inputs.victim }}
+          scope: ${{ inputs.scope }}
+          budget: ${{ inputs.budget }}
