@@ -1,9 +1,9 @@
 {
-  "scale": 1.2149850513769114,
+  "scale": 0.6893503772001541,
   "bias": [
     0.0,
-    0.7222777763892728,
-    0.5889605914771334
+    -0.6823729468257818,
+    -0.48642673124290625
   ],
   "features": [
     "exact_writes",
@@ -35,20 +35,11 @@
     "dynamic_access"
   ],
   "trained_on": {
-    "suites": 140,
-    "victims": 343,
-    "rows": 27547,
-    "polluters": 570,
-    "cleaners": 1191,
-    "mechanisms": [
-      "cache",
-      "class_attr",
-      "dict_key",
-      "dynamic",
-      "environ",
-      "module",
-      "registry"
-    ],
-    "source": "generated suites"
+    "victims": 551,
+    "rows": 38374,
+    "polluters": 1331,
+    "cleaners": 2370,
+    "generated_suites": 140,
+    "real_projects": 95
   }
 }

@@ -177,7 +177,7 @@ The example suite passes in its default order, but the target fails in others.
 
 `action.yml` runs the same investigation in GitHub Actions, and `.github/workflows/investigate.yml` starts one by hand.
 
-On 88 generated suites kept aside for a final test, FLINT needed 6% to 8% of the time it takes to try every test one by one. Running XGBoost's ranking in order does as well when the victim is quick; FLINT is ahead when it is slow. It has not been measured on real projects yet. [Method, results and limits](docs/masked_polluters.md).
+On 208 order-dependent tests from 95 open source projects, FLINT needed 20% to 26% of the time it takes to try every test one by one, and 36% when the target test itself takes 20 seconds. Binary splitting found a polluter for only 39% to 57% of them. In 38% of the cases another test was able to hide the polluter. Most of the saving comes from running isolated pairs in one process, not from the model. [Method, results and limits](docs/masked_polluters.md).
 
 Tests run for real, in your checkout. Timing them first is not part of the budget (`--survey-limit` caps it). If a test leaves files behind that break the victim, FLINT stops and reports it.
 
@@ -344,7 +344,8 @@ The proposed contribution is a budget-aware **sequential diagnostic policy** tha
 - [ ] Integrate LLM-assisted hypothesis generation with constrained tools
 - [ ] Validate proposed repairs through regression tests and counterfactual experiments
 - [x] Agent network, MCP server and GitHub Actions integration
-- [x] Train and evaluate the XGBoost role prior on generated suites
+- [x] Train and evaluate the XGBoost role prior
+- [x] Evaluate on real order-dependent tests from IDoFT
 
 ## Limitations and responsible execution
 
