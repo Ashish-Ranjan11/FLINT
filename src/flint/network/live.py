@@ -167,6 +167,8 @@ def main():
     parser.add_argument("--output", default="out/network.json")
     parser.add_argument("--summary", default=None, help="append a Markdown summary to this file")
     args = parser.parse_args()
+    if not hasattr(os, "fork"):
+        parser.exit(2, "flint: needs macOS or Linux\n")
     try:
         report = investigate(args.root, args.victim, args.scope or ["."], args.budget, args.goal,
                              load_model(args.model), args.python, args.timeout, args.survey_limit)

@@ -40,9 +40,13 @@ A search that finds nothing within the one-by-one time counts as 100%. FLINT fou
 - A model trained only on generated suites barely transferred: average precision 0.27, against 0.16 for guessing. Adding other real projects raised it to 0.41. A random forest reached 0.42 and logistic regression 0.37.
 - The table uses models trained on generated suites plus the other projects. With the generated-only model, FLINT needed 20.5% to 28.1%, and 45.7% with a slow victim.
 - FLINT underestimates what it leaves behind: 0.08 predicted against 0.21 actual polluters per search.
-- Durations and roles are measured. The searches are replayed from them, not run live on each project.
+- Durations and roles are measured. The searches in the table are replayed from them.
 
 The shipped model is trained on all generated suites and all 95 projects.
+
+### Live check
+
+`flint` was also run for real on 12 of the 95 projects, drawn at random, with one random victim each. It named a measured polluter in all 12, spending 2.5 to 8.5 seconds after a survey of 1 to 29 seconds. 7 of the 12 victims can be masked. The shipped model was trained on these projects too, so this checks the tool from end to end and is not another accuracy estimate.
 
 ## Generated suites
 
@@ -89,6 +93,7 @@ python scripts/generate_suites.py --per-kind 20
 python scripts/collect_roles.py --idoft py-data.csv --output out/roles --work out/work \
   --max-victims 5 --max-tests 300 --limit 300
 python scripts/evaluate_real.py --roles out/roles --sources out/work --retrain out/suites
+python scripts/check_live.py --roles out/roles
 python scripts/train_prior.py --roles out/roles --sources out/work
 
 # generated suites

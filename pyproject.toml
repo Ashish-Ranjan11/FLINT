@@ -4,9 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flint"
-version = "0.2.0"
-description = "Intelligent software failure diagnostics"
+version = "1.0.0"
+description = "Finds the test that breaks an order-dependent pytest test"
+readme = "README.md"
 requires-python = ">=3.10"
+license = { text = "MIT" }
 dependencies = [
     "numpy>=1.24",
     "pytest>=8,<10",

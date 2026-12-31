@@ -2,17 +2,17 @@
 
 # FLINT
 
-### An experiment-driven AI agent for software failure diagnosis
+### Finds the test that breaks your flaky test
 
-**Don't just rerun a failed test. Find the experiment that explains it.**
+**Don't just rerun a failed test. Find out what broke it.**
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Pytest](https://img.shields.io/badge/Testing-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)](https://pytest.org/)
+[![ci](https://img.shields.io/github/actions/workflow/status/Ashish-Ranjan11/FLINT/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/Ashish-Ranjan11/FLINT/actions/workflows/ci.yml)
 ![Inference](https://img.shields.io/badge/Inference-Bayesian-6F42C1?style=flat-square)
-![Planning](https://img.shields.io/badge/Planning-Information%20Gain-E05D27?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Research%20Prototype-64748B?style=flat-square)
+![Prior](https://img.shields.io/badge/Prior-XGBoost-E05D27?style=flat-square)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Experimental results](#experimental-results) · [Evaluation](#comparative-evaluation) · [Roadmap](#roadmap)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Results](#results) · [CI](#github-actions) · [MCP](#mcp-server) · [Limits](#limitations)
 
 </div>
 
@@ -20,189 +20,15 @@
 
 ## The problem
 
-A CI pipeline fails. The same commit passes on a rerun. Was it a regression, shared-state contamination, an environment-dependent failure, or an interaction between several conditions?
+A test passes on its own and fails in the full suite. Usually an earlier test changed some shared state and never put it back. Finding which one means running the suite again and again in different orders.
 
-Blind retries can reveal inconsistency, but a failed or successful retry does not necessarily tell an engineer **why** the failure happened. Exhaustively exploring combinations of execution conditions can also become expensive.
+Bisection is the usual shortcut: run half of the tests, and if the target still passes, that half is clean. This breaks when one test pollutes the state and a later one resets it. The half passes and the culprit is thrown away. In the real projects measured here, 38% of the order-dependent tests had another test that could hide the culprit like this.
 
-FLINT investigates a different question:
-
-> Given competing explanations for a software failure and a limited test-execution budget, which experiment should an agent perform next to reduce diagnostic uncertainty?
-
-Instead of treating diagnosis as a single prediction, FLINT frames it as a sequential decision problem: run an experiment, observe the target test, update the candidate explanations, and choose the next experiment based on the evidence.
-
-## Project snapshot
-
-| Metric | Verified result |
-|:--|--:|
-| Automated tests | **12 passed** |
-| Controlled diagnostic mechanisms correctly identified | **5 / 5** |
-| Planned budget per controlled investigation | 16 units |
-| Mean units consumed across the five controlled cases | **5 / 16** |
-| Total units consumed across those cases | **25 / 80** |
-
-These are results from locally executed, deliberately constructed pytest benchmarks. They are not estimates of real-world accuracy, savings against another policy, or production CI performance.
-
-## Architecture
-
-```mermaid
-flowchart TD
-    A["Target test and execution context"] --> B["Candidate hypotheses + prior beliefs"]
-    B --> C["Enumerate affordable experiments"]
-    C --> D["Expected information gain / cost"]
-    D --> E["Execute selected experiment<br/>in a fresh Python process"]
-    E --> F["Parse target outcome<br/>PASS / FAIL / ERROR / TIMEOUT"]
-    F --> G["Update posterior beliefs<br/>and remaining budget"]
-    G --> H{"Stopping criteria met<br/>or budget exhausted?"}
-    H -- No --> C
-    H -- Yes --> I["Supported hypothesis<br/>or INCONCLUSIVE"]
-    I --> J["JSON evidence trail"]
-```
-
-| Component | Implementation |
-|:--|:--|
-| Replay engine | Isolated pytest subprocesses and forward/reverse test-order comparisons |
-| Experiment executor | Controlled order and environment interventions; targeted JUnit XML parsing |
-| Inference engine | Discrete Bayesian belief updates |
-| Decision policy | Greedy expected information gain per estimated test-execution unit |
-| Budget controller | Affordable action filtering and early stopping |
-| Evidence layer | Per-experiment results, cost, likelihood-based posterior and captured output |
-| Evaluation harness | Adaptive, random and fixed policies under matched simulation settings |
-
-The current implementation is an autonomous **statistical decision-making agent**. An LLM does not generate hypotheses or repair code.
-
-## How it works
-
-### 1. Represent competing explanations
-
-The initial hypothesis space contains five structured mechanisms and an unmodelled alternative:
-
-| Hypothesis | Interpretation |
-|:--|:--|
-| `stable` | No failure expected under the modelled conditions |
-| `order` | Failure depends on a preceding test |
-| `environment` | Failure depends on an environment setting |
-| `interaction` | Both the preceding test and environment setting are required |
-| `persistent` | Failure is expected across all modelled conditions |
-| `unmodelled` | A simple stochastic fallback for observations not explained by the structured candidates |
-
-A stable classification is evidence limited to the modelled conditions—not proof that a test can never fail. Likewise, an unmodelled mechanism may resemble a known hypothesis on a small subset of experiments.
-
-### 2. Select an informative experiment
-
-For each affordable action $a$, FLINT computes expected information gain over the current hypothesis distribution.
-
-$$
-\mathrm{EIG}(a) = H(b) - \sum_{o\in\{\mathrm{PASS},\mathrm{FAIL}\}} P(o\mid a,b)\,H(b_{a,o})
-$$
-
-The adaptive policy selects:
-
-$$
-a^* = \arg\max_{a\,\in\,\mathcal{A}_{\mathrm{affordable}}}
-\frac{\mathrm{EIG}(a)}{c(a)}
-$$
-
-Here, $b$ is the current belief distribution, $H$ is Shannon entropy, and $c(a)$ is the estimated number of selected test executions. Running the target alone costs one unit; including the preceding test costs two.
-
-The current implementation uses a greedy one-step lookahead rather than claiming a globally optimal strategy.
-
-### 3. Execute interventions and update beliefs
-
-FLINT runs selected tests in fresh Python processes. It then updates the probability assigned to each hypothesis:
-
-$$
-P(h\mid o,a) = \frac{P(o\mid h,a)P(h)}{\sum_{h'}P(o\mid h',a)P(h')}
-$$
-
-Initial priors are uniform. Structured hypotheses currently use assumed failure probabilities of 0.98 or 0.02 depending on the intervention, while the unmodelled alternative assigns 0.5. Errors and timeouts consume budget but do not update beliefs as passing or failing assertions.
-
-### 4. Stop or abstain
-
-The planner stops when a structured candidate crosses the configured posterior threshold (0.90 by default) after observing at least two distinct experimental contexts, or when the budget is exhausted.
-
-If those criteria are not met, the engine produces `INCONCLUSIVE`. A supported hypothesis is still conditional on the model and evidence; its posterior is **not yet calibrated real-world confidence**.
-
-## A diagnostic investigation
-
-Consider a failure that only occurs when a particular test runs first **and** a strict environment setting is enabled.
-
-| Intervention | Normal environment | Strict environment |
-|:--|:--:|:--:|
-| Target runs alone | PASS | PASS |
-| Preceding test runs first | PASS | **FAIL** |
-
-A single failing run cannot isolate the interaction. FLINT selects interventions to distinguish it from simple order dependence or environment dependence.
-
-An observed execution from the controlled interaction benchmark:
-
-```text
-01  polluter_first=False  strict=True   PASS  cost=1
-02  polluter_first=True   strict=False  PASS  cost=2
-03  polluter_first=True   strict=True   FAIL  cost=2
-04  polluter_first=False  strict=True   PASS  cost=1
-
-Diagnosis: interaction
-Units: 6/16
-Report: out/interaction.json
-```
-
-The agent reached the correct controlled diagnosis using six test-execution units. The underlying benchmark case is passed to the executor, not to the adaptive policy.
-
-## Agent network
-
-For order-dependent failures FLINT runs a small network of agents that share one time budget.
-
-| Agent | Job |
-|:--|:--|
-| Scout | Checks that the victim really passes on its own |
-| Analyst | Reads the source for state one test writes and the victim reads |
-| Forecaster | Estimates who is likely to pollute or clean up, using XGBoost |
-| Planner | Picks the run worth the most information per second |
-| Runner | Executes it in a new process |
-| Skeptic | Re-runs a suspect before it is reported |
-| Medic | Looks for an existing test that undoes the damage |
-| Reporter | Writes the result and what is still unknown |
-
-None of the agents call an LLM. An MCP server is included for clients that want to use FLINT as a tool.
-
-Searches such as bisection treat a passing group of tests as clean. This is wrong if one test pollutes shared state and a later one resets it, so FLINT tracks both polluters and cleaners.
-
-```bash
-python -m pip install -e ".[learn,mcp]"
-flint benchmarks/masked/test_checkout.py::test_full_price --scope benchmarks/masked --budget 60 --goal all
-flint-mcp   # MCP server over stdio; set FLINT_ALLOWED_ROOTS to the repositories it may open
-```
-
-The example suite passes in its default order, but the target fails in others.
-
-`action.yml` runs the same investigation in GitHub Actions, and `.github/workflows/investigate.yml` starts one by hand.
-
-On 208 order-dependent tests from 95 open source projects, FLINT needed 20% to 26% of the time it takes to try every test one by one, and 36% when the target test itself takes 20 seconds. Binary splitting found a polluter for only 39% to 57% of them. In 38% of the cases another test was able to hide the polluter. Most of the saving comes from running isolated pairs in one process, not from the model. [Method, results and limits](docs/masked_polluters.md).
-
-Tests run for real, in your checkout. Timing them first is not part of the budget (`--survey-limit` caps it). If a test leaves files behind that break the victim, FLINT stops and reports it.
-
-## Experimental results
-
-### Controlled live pytest benchmarks
-
-The following results were observed on a Mac running Python 3.11.9 and pytest 9.2.0.
-
-| Ground truth | FLINT diagnosis | Units used / 16 | Correct |
-|:--|:--|--:|:--:|
-| Stable | Stable | 6 | Yes |
-| Order | Order | 5 | Yes |
-| Environment | Environment | 4 | Yes |
-| Interaction | Interaction | 6 | Yes |
-| Persistent | Persistent | 4 | Yes |
-| **Total** | **5 / 5** | **25 / 80** | **5 / 5** |
-
-All 12 automated tests passed in the recorded local run, including replay validation, live diagnostic classification, budget enforcement, error handling, information-gain checks and fixed-policy coverage.
-
-The remaining budget is unused capacity, **not a measured speedup over a baseline**. The five fixtures are deterministic and deliberately aligned with the structured hypothesis space; they establish implementation correctness on controlled cases, not generalization.
+FLINT finds the culprit, confirms it with a second run, and names a test that already undoes the damage when there is one.
 
 ## Quick start
 
-**Requirements:** Python 3.10+, Git, and a virtual environment. No GPU or paid model API is required for the current implementation.
+Python 3.10+ on macOS or Linux. The `flint` command does not run on Windows, because it relies on `fork`. On a Mac, XGBoost also needs `brew install libomp`.
 
 ```bash
 git clone https://github.com/Ashish-Ranjan11/FLINT.git
@@ -210,148 +36,175 @@ cd FLINT
 
 python3 -m venv .venv
 source .venv/bin/activate
+python -m pip install -e ".[learn,mcp]"
 
-python -m pip install -e .
-python -m pytest tests/ -v
+flint benchmarks/masked/test_checkout.py::test_full_price --scope benchmarks/masked
 ```
 
-On Windows PowerShell, activate the environment with `\.venv\Scripts\Activate.ps1` instead of the macOS/Linux activation command.
-
-### Run a two-test diagnostic replay
+On your own project, run it from the repository root with the test that fails in the suite:
 
 ```bash
-python -m flint.replay \
-  benchmarks/test_currency.py::test_export_usd \
-  benchmarks/test_currency.py::test_default_currency
+flint tests/test_orders.py::test_total --scope tests --budget 300
 ```
 
-This runs the tests individually and in both orders, producing a structured report at `out/replay.json`. A positive diagnosis is an order-dependence **candidate**, not an independently confirmed source-level defect.
-
-### Run the adaptive agent
-
-```bash
-python -m flint.agent \
-  --case interaction \
-  --policy adaptive \
-  --budget 16 \
-  --output out/interaction.json
-```
-
-Supported controlled cases: `stable`, `order`, `environment`, `interaction`, and `persistent`.
-
-Run the same controlled case using a different decision policy:
-
-```bash
-python -m flint.agent --case interaction --policy random --budget 16 --seed 42
-python -m flint.agent --case interaction --policy fixed --budget 16
-```
-
-### Inspect the evidence
-
-```bash
-python -m json.tool out/interaction.json
-```
-
-The investigation report preserves the selected policy, estimated budget, final diagnosis, posterior beliefs, and an ordered history of experiments with outcomes and execution details.
-
-## Comparative evaluation
-
-FLINT includes a reproducible evaluation harness designed to compare three policies under matched execution budgets, seeded stochastic observations, and equivalent stopping rules.
-
-| Policy | Strategy |
-|:--|:--|
-| Random | Uniform random selection among affordable experiments |
-| Fixed | Systematic cycling through the intervention combinations |
-| Adaptive | Maximum expected information gain per estimated execution unit |
-
-The simulator also deliberately includes two failure mechanisms that are absent from the agent's hypothesis space: either-condition and exclusive-condition failures.
-
-| Evaluation dimension | Values |
-|:--|:--|
-| Failure mechanisms | 5 known + 2 out-of-model |
-| Execution budgets | 4, 8, 12, 16 units |
-| Noise profiles | Clean, noisy, severe |
-| Policies | Random, fixed, adaptive |
-| Seeds in full run | 100 |
-| Investigations in full run | **25,200 simulated investigations** |
-
-The noisy profile flips outcomes with probability 0.15. The severe profile uses a 0.30 flip probability after a 0.05 probability of an infrastructure error. Matched random streams are indexed by case, seed, intervention and observation count.
-
-**Quick evaluation:**
-
-```bash
-python scripts/evaluate.py --seeds 10
-```
-
-**Full evaluation:**
-
-```bash
-python scripts/evaluate.py --seeds 100
-```
-
-Outputs:
-
-- `out/evaluation.csv` — per-investigation records.
-- `out/evaluation_summary.json` — grouped accuracy, wrong-diagnosis rate, abstention rate, mean execution units and mean experiment count.
-
-Performance comparisons and claims of policy superiority are intentionally deferred until the evaluation results have been inspected. Simulated investigations are not equivalent to real repository or CI runs.
-
-## Repository structure
+This is the report for [pythondi](https://github.com/teamhide/pythondi), one of the projects from the evaluation:
 
 ```text
-FLINT/
-├── benchmarks/
-│   ├── test_agent_cases.py      # Controlled diagnostic mechanisms
-│   └── test_currency.py         # Shared-state replay benchmark
-├── scripts/
-│   └── evaluate.py              # Matched-policy simulation harness
-├── src/
-│   └── flint/
-│       ├── __init__.py
-│       ├── agent.py             # Inference, planning and execution
-│       └── replay.py            # Pairwise order-dependent replay
-├── tests/
-│   ├── test_agent.py            # Live diagnosis and budget checks
-│   ├── test_policy.py           # Fixed-policy validation
-│   └── test_replay.py           # Replay correctness
-├── .gitignore
-├── pyproject.toml
-└── README.md
+Polluter confirmed after 2.7s of a 300s budget.
+
+- Fails after tests/test_container.py::test_get
+  - shared state: pythondi::Container
+  - tests/test_container.py::test_clear undoes it; its reset belongs in a fixture
 ```
 
-## Related work and research positioning
+| Option | Meaning |
+|:--|:--|
+| `--scope` | Where the candidate tests are. Can be repeated |
+| `--budget` | Seconds to spend on the search (default 120) |
+| `--goal all` | Keep looking after the first polluter |
+| `--python` | Interpreter of the project under test, if it is not the current one |
+| `--survey-limit` | Cap on timing the tests first, which is not part of the budget |
 
-FLINT builds on an established field rather than claiming to invent flaky-test detection, automated repair or agentic CI investigation.
+The full report, with every run that was made, goes to `out/network.json`.
 
-- [FlaPy](https://github.com/se2p/FlaPy) and [An Empirical Study of Flaky Tests in Python](https://arxiv.org/abs/2101.09077) — large-scale Python flaky-test discovery and empirical evidence.
-- [iPFlakies](https://github.com/ailen-wrx/python-ipflakies) — detection and repair of order-dependent flaky tests in Python.
-- [FlakyDoctor: A Generic Approach to Fix Test Flakiness in Real-World Projects](https://arxiv.org/abs/2404.09398) — neuro-symbolic flaky-test repair.
-- [Reduction of Test Re-runs by Prioritizing Potential Order Dependent Flaky Tests](https://arxiv.org/abs/2510.26171) — static-analysis-based test prioritization to reduce unnecessary execution.
+FLINT runs your tests in your checkout, so only use it on code you trust. If a test leaves files behind that break the target, FLINT stops and reports it.
 
-The proposed contribution is a budget-aware **sequential diagnostic policy** that selects interventions to discriminate between competing failure explanations, preserves an experiment trace, and abstains when its model does not provide sufficient support. Whether this approach offers a distinct research advantage remains an empirical question requiring broader literature review, stronger baselines and external validation.
+## How it works
+
+```mermaid
+flowchart TD
+    A["Scout<br/>does the target pass alone?"] --> B["Analyst<br/>which state do tests share?"]
+    B --> C["Forecaster<br/>XGBoost: who pollutes, who cleans up?"]
+    C --> D["Planner<br/>most information per second"]
+    D --> E["Runner<br/>runs the tests"]
+    E --> F{"Suspect?"}
+    F -- No --> D
+    F -- Yes --> G["Skeptic<br/>runs it again"]
+    G -- Rejected --> D
+    G -- Confirmed --> H["Medic<br/>looks for a test that cleans up"]
+    H --> I["Reporter"]
+```
+
+Eight small agents share one case file and one time budget, and an orchestrator decides who goes next. They are ordinary Python, and none of them calls an LLM.
+
+After each run the planner updates the probability that a test is a polluter or a cleaner, and picks between two moves:
+
+- **Sweep:** run `[test, target]` pairs one after another in a single pytest process, each in its own fork. Nothing can be hidden, but the target runs once per pair.
+- **Group:** run many tests and then the target once. This is cheaper when the target is slow, but a pass does not clear the whole group.
+
+Part of the weight always stays on a flat prior, because the source analysis cannot see everything.
+
+## Results
+
+208 order-dependent tests from 95 open source projects listed in [IDoFT](https://github.com/TestingResearchIllinois/idoft). Time to a confirmed polluter, as a share of trying every test one by one (lower is better):
+
+| Search | Quick target | 20s target | Polluter found |
+|:--|--:|--:|--:|
+| Binary splitting | 61% to 83% | 61% | 39% to 57% |
+| Bisection, given a failing order | 36% to 51% | 36% | 86% |
+| Pairs in one process, suite order | 21% to 31% | 58% | 87% to 94% |
+| Pairs in one process, XGBoost order | 20% to 25% | 40% | 93% to 95% |
+| **FLINT** | **20% to 26%** | **36%** | **90% to 95%** |
+
+These searches are replayed from measured roles and run times. The model never saw the project it is scored on.
+
+- With a quick target, most of the saving comes from running pairs in one process. FLINT is no faster than that.
+- With a slow target, FLINT is ahead of every search that is not told a failing order.
+- FLINT underestimates how many polluters are left after it stops.
+
+As a check on the tool itself, `flint` was run on 12 of the 95 projects drawn at random. It named a correct polluter in all 12, in 2.5 to 8.5 seconds each after timing the tests.
+
+[Method, full tables and limits](docs/masked_polluters.md)
+
+## GitHub Actions
+
+```yaml
+- uses: actions/checkout@v4
+- uses: actions/setup-python@v5
+  with:
+    python-version: "3.12"
+- run: python -m pip install -e .   # your project and its test dependencies
+- uses: Ashish-Ranjan11/FLINT@v1.0.0
+  with:
+    victim: tests/test_orders.py::test_total
+    scope: tests
+    budget: "300"
+```
+
+The result is added to the job summary. In this repository, the `investigate` workflow can also be started by hand.
+
+## MCP server
+
+`flint-mcp` lets an MCP client run FLINT. It only opens repositories under `FLINT_ALLOWED_ROOTS`.
+
+```json
+{
+  "mcpServers": {
+    "flint": {
+      "command": "/path/to/FLINT/.venv/bin/flint-mcp",
+      "env": { "FLINT_ALLOWED_ROOTS": "/path/to/your/projects" }
+    }
+  }
+}
+```
+
+| Tool | What it does |
+|:--|:--|
+| `list_tests` | Lists the tests in a repository |
+| `find_polluter` | Runs the whole search |
+| `replay_order` | Runs tests in a given order and reports the last one |
+| `shared_state` | Shows state that one test writes and another reads, without running them |
+| `explain` | Returns the log and summary of an earlier search |
+
+## Other parts
+
+- [Adaptive agent](docs/adaptive_agent.md): chooses experiments to tell order, environment and interaction failures apart. This is where the project started.
+- [Grounded ranking](docs/grounded_ranking.md): ranks candidates from source evidence, with an optional local model.
+
+```text
+src/flint/
+├── network/        agents, orchestrator and the flint command
+├── masking.py      polluter and cleaner beliefs, choice of the next run
+├── access.py       which state a test reads and writes
+├── features.py     features for the model
+├── prior.py        XGBoost prior and calibration
+├── models/         trained prior
+├── forkserver.py   pytest plugin that runs sequences in forks
+├── mcp_server.py   MCP server
+├── agent.py, robust.py, replay.py               adaptive agent
+└── grounded.py, assisted.py, discovery.py, ...  grounded ranking
+scripts/            data collection, training and evaluation
+```
+
+Run the tests with `python -m pytest tests -q`.
+
+## Related work
+
+- [FlaPy](https://github.com/se2p/FlaPy) and [An Empirical Study of Flaky Tests in Python](https://arxiv.org/abs/2101.09077): large-scale Python flaky-test discovery and empirical evidence.
+- [iPFlakies](https://github.com/ailen-wrx/python-ipflakies): detection and repair of order-dependent flaky tests in Python.
+- [FlakyDoctor: A Generic Approach to Fix Test Flakiness in Real-World Projects](https://arxiv.org/abs/2404.09398): neuro-symbolic flaky-test repair.
+- [Reduction of Test Re-runs by Prioritizing Potential Order Dependent Flaky Tests](https://arxiv.org/abs/2510.26171): static-analysis-based test prioritization to reduce unnecessary execution.
+
+FLINT adds a planner that weighs information against run time, tracks tests that can hide a polluter, and says when it could not decide.
+
+## Limitations
+
+- Only failures caused by one earlier test in the same process are covered. Files, databases and services that outlive the process are not.
+- The analysis cannot follow state changed inside methods or extension modules.
+- Forks can misbehave in suites that start threads or use a GPU.
+- 46 of the 178 projects tried could not be installed or collected, so the results lean towards projects that still work.
+- FLINT reports a polluter. It does not edit code.
 
 ## Roadmap
 
-- [x] Process-isolated pytest replay and order-dependence candidate detection
-- [x] Controlled order, environment, interaction and persistent failure fixtures
-- [x] Bayesian hypothesis updates and budget-aware experiment selection
-- [x] Target-specific outcome parsing and structured investigation records
-- [x] Random and fixed-policy baselines, with a simulation evaluation harness
-- [ ] Analyze matched-budget results and investigate policy failure modes
-- [ ] Expand interventions and learn or calibrate observation likelihoods
-- [ ] Evaluate on real Python flaky-test cases with environment reproducibility checks
-- [ ] Add source-code and dependency analysis for candidate generation
-- [ ] Integrate LLM-assisted hypothesis generation with constrained tools
-- [ ] Validate proposed repairs through regression tests and counterfactual experiments
-- [x] Agent network, MCP server and GitHub Actions integration
-- [x] Train and evaluate the XGBoost role prior
-- [x] Evaluate on real order-dependent tests from IDoFT
+- [ ] Turn the cleaner it finds into a suggested fixture, and test the fix
+- [ ] Better estimate of the polluters still unfound
+- [ ] State that survives the process, such as files and databases
+- [ ] Fewer steps to add it to a failing CI job
 
-## Limitations and responsible execution
+## License
 
-FLINT remains a research prototype. Its current hypothesis space and likelihoods are hand-designed; its benchmark suite is small; its budget is an estimated test-execution count rather than wall-clock or monetary cost; and its greedy policy may select suboptimal sequences. An incorrect hypothesis can receive high posterior support when the true mechanism is absent or the assumed observation model is wrong.
-
-Fresh subprocesses isolate Python memory across runs, but **they are not a security sandbox**. Run FLINT only against trusted test code in an appropriate development environment. The current tool does not automatically edit repositories, push changes, or execute untrusted code inside a hardened container.
+[MIT](LICENSE)
 
 ---
 
@@ -359,6 +212,6 @@ Fresh subprocesses isolate Python memory across runs, but **they are not a secur
 
 **FLINT** · Built by [Ashish Ranjan](https://github.com/Ashish-Ranjan11)
 
-Research prototype — software reliability × uncertainty-aware AI × autonomous diagnostics
+Research prototype · software reliability × uncertainty-aware AI × autonomous diagnostics
 
 </div>
