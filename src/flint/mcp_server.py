@@ -61,11 +61,15 @@ def list_tests(repository: str, scope: list[str] = ["."]) -> list[str]:
 
 @tool
 def find_polluter(repository: str, victim: str, scope: list[str] = ["."],
-                  budget_seconds: float = 120, find_all: bool = False) -> dict:
-    """Find which earlier test makes `victim` fail. Runs tests, within the budget."""
+                  budget_seconds: float = 120, find_all: bool = False,
+                  suggest_fix: bool = False) -> dict:
+    """Find which earlier test makes `victim` fail. Runs tests, within the budget.
+
+    With suggest_fix, also returns a patch that was tested on a copy of the repository.
+    """
     root = allowed(repository)
     report = investigate(root, victim, scoped(root, scope), min(budget_seconds, MAX_BUDGET),
-                         "all" if find_all else "first")
+                         "all" if find_all else "first", fix=suggest_fix)
     key = uuid.uuid4().hex[:8]
     REPORTS[key] = report
     while len(REPORTS) > KEEP:

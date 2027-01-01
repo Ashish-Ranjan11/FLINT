@@ -33,8 +33,9 @@ jobs:
         with:
           victim: benchmarks/masked/test_checkout.py::test_full_price
           scope: benchmarks/masked
-          budget: "60"
-      - run: python -c "import json; r = json.load(open('flint-report.json')); assert r['polluters'][0]['test'].endswith('test_apply_coupon'), r"
+          budget: "120"
+          fix: "true"
+      - run: python -c "import json; r = json.load(open('flint-report.json')); assert r['polluters'][0]['test'].endswith('test_apply_coupon') and r['fix']['status'] == 'VERIFIED', r"
       - uses: actions/upload-artifact@v4
         with:
           name: flint-report

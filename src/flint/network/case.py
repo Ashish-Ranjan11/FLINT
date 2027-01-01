@@ -34,6 +34,7 @@ class Case:
     polluters: list = field(default_factory=list)
     cleaners: dict = field(default_factory=dict)
     unjudged: list = field(default_factory=list)  # victim did not finish
+    fix: dict = None
     verdict: str = None
     log: list = field(default_factory=list)
 

@@ -7,10 +7,10 @@ from flint.network.agents import (
 
 class Orchestrator:
     def __init__(self, scout, analyst, forecaster, planner, runner, skeptic, medic, reporter,
-                 residual=0.05, max_errors=3):
+                 residual=0.05, max_errors=3, fixer=None):
         self.scout, self.analyst, self.forecaster, self.planner = scout, analyst, forecaster, planner
         self.runner, self.skeptic, self.medic, self.reporter = runner, skeptic, medic, reporter
-        self.residual, self.max_errors = residual, max_errors
+        self.residual, self.max_errors, self.fixer = residual, max_errors, fixer
 
     def investigate(self, case):
         case.open = set(range(len(case.tests))) - {case.victim}
@@ -20,6 +20,8 @@ class Orchestrator:
             self._search(case)
             if self.medic is not None and case.polluters:
                 self.medic.act(case, self.runner)
+            if self.fixer is not None and case.polluters:
+                self.fixer.act(case)
         return self.reporter.act(case)
 
     def _search(self, case):

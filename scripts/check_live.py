@@ -12,7 +12,18 @@ from pathlib import Path
 from collect_roles import HERE, prepare, sandboxed
 
 
-def investigate(record, victim, work, python, budget):
+def load_usable(roles):
+    """[(record, usable victims)] for every project that has any."""
+    usable = []
+    for path in sorted(Path(roles).glob("*.json")):
+        record = json.loads(path.read_text())
+        victims = [v for v in record.get("victims", []) if not v["issue"]]
+        if victims:
+            usable.append((record, victims))
+    return usable
+
+
+def investigate(record, victim, work, python, budget, extra=()):
     repo, error = prepare(record["url"], record["sha"], work, python)
     if error:
         return {"error": error}
@@ -21,7 +32,7 @@ def investigate(record, victim, work, python, budget):
     command = ["/usr/bin/env", f"PYTHONPATH={HERE}/src:{repo}:{repo}/src", sys.executable,
                "-m", "flint.network.live", victim["victim"], "--root", str(repo),
                "--python", str(work / "venv/bin/python"), "--budget", str(budget),
-               "--timeout", "30", "--output", str(report)]
+               "--timeout", "30", "--output", str(report), *extra]
     for scope in sorted({f.split("/")[0] for f in files}):
         command += ["--scope", scope]
     _, log = sandboxed(work, repo, command, budget + 700)
@@ -40,12 +51,7 @@ def main():
     parser.add_argument("--budget", type=float, default=300)
     parser.add_argument("--output", default="out/live.json")
     args = parser.parse_args()
-    usable = []
-    for path in sorted(Path(args.roles).glob("*.json")):
-        record = json.loads(path.read_text())
-        victims = [v for v in record.get("victims", []) if not v["issue"]]
-        if victims:
-            usable.append((record, victims))
+    usable = load_usable(args.roles)
     results = []
     for record, victims in random.Random(args.seed).sample(usable, min(args.count, len(usable))):
         name = record["project"]

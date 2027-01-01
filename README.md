@@ -24,7 +24,7 @@ A test passes on its own and fails in the full suite. Usually an earlier test ch
 
 Bisection is the usual shortcut: run half of the tests, and if the target still passes, that half is clean. This breaks when one test pollutes the state and a later one resets it. The half passes and the culprit is thrown away. In the real projects measured here, 38% of the order-dependent tests had another test that could hide the culprit like this.
 
-FLINT finds the culprit, confirms it with a second run, and names a test that already undoes the damage when there is one.
+FLINT finds the culprit, confirms it with a second run, and can write a fix that it has tested on a copy of your project.
 
 ## Quick start
 
@@ -44,7 +44,7 @@ flint benchmarks/masked/test_checkout.py::test_full_price --scope benchmarks/mas
 On your own project, run it from the repository root with the test that fails in the suite:
 
 ```bash
-flint tests/test_orders.py::test_total --scope tests --budget 300
+flint tests/test_orders.py::test_total --scope tests --budget 300 --fix
 ```
 
 This is the report for [pythondi](https://github.com/teamhide/pythondi), one of the projects from the evaluation:
@@ -61,6 +61,7 @@ Polluter confirmed after 2.7s of a 300s budget.
 |:--|:--|
 | `--scope` | Where the candidate tests are. Can be repeated |
 | `--budget` | Seconds to spend on the search (default 120) |
+| `--fix` | Write a fix, test it on a copy and save it as `out/network.patch` |
 | `--goal all` | Keep looking after the first polluter |
 | `--python` | Interpreter of the project under test, if it is not the current one |
 | `--survey-limit` | Cap on timing the tests first, which is not part of the budget |
@@ -68,6 +69,25 @@ Polluter confirmed after 2.7s of a 300s budget.
 The full report, with every run that was made, goes to `out/network.json`.
 
 FLINT runs your tests in your checkout, so only use it on code you trust. If a test leaves files behind that break the target, FLINT stops and reports it.
+
+## Fixes
+
+With `--fix`, FLINT compares memory before and after the culprit, finds the change that matters and writes a pytest fixture that puts it back:
+
+```python
+@pytest.fixture(autouse=True)
+def restore_cart():
+    import sys
+    target = sys.modules[__name__].CART
+    saved = dict(target)
+    yield
+    target.clear()
+    target.update(saved)
+```
+
+A fix is only offered if the target passes again and no test that passed before stops passing. Your files are not changed. Apply it with `git apply out/network.patch`.
+
+On 75 real projects kept aside for the final test, 50 (67%) got a fix that passed every check. [How it works and where it fails](docs/fixes.md)
 
 ## How it works
 
@@ -82,10 +102,11 @@ flowchart TD
     F -- Yes --> G["Skeptic<br/>runs it again"]
     G -- Rejected --> D
     G -- Confirmed --> H["Medic<br/>looks for a test that cleans up"]
-    H --> I["Reporter"]
+    H --> J["Fixer<br/>writes a fix and tests it"]
+    J --> I["Reporter"]
 ```
 
-Eight small agents share one case file and one time budget, and an orchestrator decides who goes next. They are ordinary Python, and none of them calls an LLM.
+Nine small agents share one case file and one time budget, and an orchestrator decides who goes next. They are ordinary Python, and none of them calls an LLM.
 
 After each run the planner updates the probability that a test is a polluter or a cleaner, and picks between two moves:
 
@@ -124,11 +145,12 @@ As a check on the tool itself, `flint` was run on 12 of the 95 projects drawn at
   with:
     python-version: "3.12"
 - run: python -m pip install -e .   # your project and its test dependencies
-- uses: Ashish-Ranjan11/FLINT@v1.0.0
+- uses: Ashish-Ranjan11/FLINT@v1.1.0
   with:
     victim: tests/test_orders.py::test_total
     scope: tests
     budget: "300"
+    fix: "true"
 ```
 
 The result is added to the job summary. In this repository, the `investigate` workflow can also be started by hand.
@@ -151,7 +173,7 @@ The result is added to the job summary. In this repository, the `investigate` wo
 | Tool | What it does |
 |:--|:--|
 | `list_tests` | Lists the tests in a repository |
-| `find_polluter` | Runs the whole search |
+| `find_polluter` | Runs the whole search, with `suggest_fix` for a patch |
 | `replay_order` | Runs tests in a given order and reports the last one |
 | `shared_state` | Shows state that one test writes and another reads, without running them |
 | `explain` | Returns the log and summary of an earlier search |
@@ -164,6 +186,8 @@ The result is added to the job summary. In this repository, the `investigate` wo
 ```text
 src/flint/
 ├── network/        agents, orchestrator and the flint command
+├── state.py        records, compares and restores state
+├── fixes.py        writes fixtures and patches
 ├── masking.py      polluter and cleaner beliefs, choice of the next run
 ├── access.py       which state a test reads and writes
 ├── features.py     features for the model
@@ -193,11 +217,12 @@ FLINT adds a planner that weighs information against run time, tracks tests that
 - The analysis cannot follow state changed inside methods or extension modules.
 - Forks can misbehave in suites that start threads or use a GPU.
 - 46 of the 178 projects tried could not be installed or collected, so the results lean towards projects that still work.
-- FLINT reports a polluter. It does not edit code.
+- A suggested fix changes the tests only. Read it before you apply it.
 
 ## Roadmap
 
-- [ ] Turn the cleaner it finds into a suggested fixture, and test the fix
+- [x] Suggest a fix and test it
+- [ ] Fix several polluters in one patch
 - [ ] Better estimate of the polluters still unfound
 - [ ] State that survives the process, such as files and databases
 - [ ] Fewer steps to add it to a failing CI job

@@ -162,11 +162,31 @@ class Reporter(Agent):
             "victim": case.tests[case.victim], "verdict": case.verdict, "polluters": found,
             "victim_did_not_finish_after": [case.tests[i] for i in case.unjudged],
             "expected_polluters_missed": round(case.residual(), 3),
-            "prior": case.prior_source, "budget_seconds": case.ledger.budget,
+            "fix": case.fix, "prior": case.prior_source, "budget_seconds": case.ledger.budget,
             "spent_seconds": round(case.ledger.spent, 3),
             "spent_by_agent": {k: round(v, 3) for k, v in case.ledger.by_agent.items()},
             "log": case.log,
         }
+
+
+def _fix_lines(fix):
+    if not fix:
+        return []
+    state = ", ".join(f"`{s}`" for s in fix.get("state", []))
+    if fix["status"] == "VERIFIED":
+        rest = [f"- Still fails after `{t}`, which needs its own fix" for t in fix["still_failing_after"]]
+        rest = [""] + rest if rest else []
+        checked = "every test that passed in a full run still does" if fix["suite_checked"] else \
+            "a full run does not finish, so the other tests were not compared"
+        if fix["kind"] == "narrow":
+            return ["", f"Shared between the tests: {state}", "",
+                    f"Creating it for every test repairs this ({checked}). See the patch.", *rest]
+        return ["", f"Left behind: {state}", "",
+                f"This fixture in `{fix['file']}` repairs it ({checked}):", "",
+                "```python", fix["fixture"].rstrip(), "```", *rest]
+    if state:
+        return ["", f"Left behind: {state}. No fix: {fix['reason']}."]
+    return ["", f"No fix: {fix['reason']}."]
 
 
 def as_markdown(report):
@@ -179,6 +199,7 @@ def as_markdown(report):
             lines.append(f"  - shared state: {', '.join(f'`{s}`' for s in item['shared_state'][:3])}")
         if item["cleaned_by"]:
             lines.append(f"  - `{item['cleaned_by']}` undoes it; its reset belongs in a fixture")
+    lines += _fix_lines(report.get("fix"))
     for test in report["victim_did_not_finish_after"][:10]:
         lines.append(f"- The victim hung, crashed or was skipped after `{test}`; check it by hand")
     if report["verdict"] == "STATE_LEFT_ON_DISK":

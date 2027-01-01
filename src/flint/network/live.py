@@ -14,6 +14,7 @@ import numpy as np
 from flint.access import normalize_node
 from flint.network.agents import as_markdown
 from flint.network.case import Case, Ledger
+from flint.network.fixer import Fixer
 from flint.network.orchestrator import build_network
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
@@ -40,8 +41,9 @@ class PytestBackend:
             p for p in (str(PACKAGE_ROOT), env.get("PYTHONPATH", "")) if p)
         with tempfile.TemporaryDirectory() as tmp:
             jobs, out = Path(tmp) / "jobs", Path(tmp) / "out"
-            jobs.write_text("".join(json.dumps({"id": i, "nodes": s}) + "\n"
-                                    for i, s in enumerate(sequences)))
+            jobs.write_text("".join(
+                json.dumps({"id": i, **(s if isinstance(s, dict) else {"nodes": s})}) + "\n"
+                for i, s in enumerate(sequences)))
             command = [self.python, "-m", "pytest", "-q", "--rootdir", str(self.root),
                        "-p", "flint.forkserver",
                        "-p", "no:cacheprovider", "-p", "no:randomly", "-p", "no:xdist",
@@ -119,7 +121,7 @@ def load_model(path=None):
 
 
 def investigate(root, victim, scope=(".",), budget=120.0, goal="first", model=None,
-                python=sys.executable, timeout=120.0, survey_limit=600.0):
+                python=sys.executable, timeout=120.0, survey_limit=600.0, fix=False):
     if not (budget > 0 and math.isfinite(budget)):
         raise ValueError("Budget must be a positive number of seconds")
     if goal not in ("first", "all"):
@@ -140,7 +142,8 @@ def investigate(root, victim, scope=(".",), budget=120.0, goal="first", model=No
     start_up = max(0.05, execute([])[1] - seconds[index])
     case = Case(index, tests, seconds, Ledger(budget), overhead=start_up, goal=goal)
     case.note("scout", "surveyed", tests=len(tests), seconds=round(surveyed, 2))
-    network = build_network(execute, model=model or load_model(), root=root)
+    network = build_network(execute, model=model or load_model(), root=root,
+                            fixer=Fixer(backend) if fix else None)
     if before == "PASS" and after != "PASS":
         # all runs share the disk, results are not reliable any more
         case.verdict = "STATE_LEFT_ON_DISK"
@@ -161,6 +164,8 @@ def main():
     parser.add_argument("--survey-limit", type=float, default=600.0,
                         help="seconds for timing the tests first; not part of the budget")
     parser.add_argument("--goal", choices=("first", "all"), default="first")
+    parser.add_argument("--fix", action="store_true",
+                        help="write a fixture that stops the pollution and test it on a copy")
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--model", default=None, help="folder with a trained prior")
@@ -171,7 +176,8 @@ def main():
         parser.exit(2, "flint: needs macOS or Linux\n")
     try:
         report = investigate(args.root, args.victim, args.scope or ["."], args.budget, args.goal,
-                             load_model(args.model), args.python, args.timeout, args.survey_limit)
+                             load_model(args.model), args.python, args.timeout, args.survey_limit,
+                             args.fix)
     except (ValueError, RuntimeError, FileNotFoundError) as exc:
         parser.exit(2, f"flint: {exc}\n")
     path = Path(args.output)
@@ -180,6 +186,11 @@ def main():
     text = as_markdown(report)
     print(text)
     print("Report:", path)
+    if (report.get("fix") or {}).get("patch"):
+        target = path.with_suffix(".patch")
+        with open(target, "w", newline="") as sink:
+            sink.write(report["fix"]["patch"])
+        print(f"Patch:  {target} (apply with: git apply, from {Path(args.root).resolve()})")
     if args.summary:
         with open(args.summary, "a") as sink:
             sink.write(text)
